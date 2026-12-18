@@ -189,7 +189,14 @@ if(isView){
   if(getP('from'))$('from').value=getP('from');
   if(getP('msg'))$('msg').value=getP('msg');
   if(getP('m')!==null)$('musicSel').value=getP('m');
-  if(getP('p')){photoB64=getP('p');$('photo').src='data:image/jpeg;base64,'+urlSafeToB64(photoB64);$('photoCap').textContent='我们的照片'}
+  if(getP('p')){photoB64=getP('p');
+    const expect=getP('c'),actual=photoB64.length+'-'+[...photoB64].reduce((a,ch)=>a+ch.charCodeAt(0),0)%9973;
+    const img=$('photo');
+    img.onerror=()=>{$('photoCap').textContent='照片没加载出来';setTimeout(()=>toast('照片链接不完整，请让朋友重新复制完整链接发你'),600)};
+    img.onload=()=>{$('photoCap').textContent='我们的照片'};
+    if(expect&&expect!==actual){$('photoCap').textContent='照片链接不完整';setTimeout(()=>toast('链接转发时被截断了，请让朋友重新复制完整链接'),600)}
+    else img.src='data:image/jpeg;base64,'+urlSafeToB64(photoB64);
+  }
   document.title='圣诞快乐 🎄 给'+($('to').value||'你');
 }else{
   ['to','from','msg'].forEach(id=>{if(getP(id))$(id).value=getP(id)});
@@ -207,8 +214,10 @@ pf.onchange=async()=>{
   try{
     let bmp;try{bmp=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(e){bmp=await createImageBitmap(f)}
     const side=Math.min(bmp.width,bmp.height),sx=(bmp.width-side)/2,sy=(bmp.height-side)/2;
-    // try largest first; keep base64 <= ~6500 chars so total link stays ~7k
-    const tiers=[[224,.62],[192,.60],[160,.58],[128,.55],[96,.52]];
+    // WeChat/QQ truncate long links (tail first, where photo sits) -> keep
+    // photo base64 <= ~2800 chars so whole link stays under ~3k.
+    // Frame displays ~80px wide, so 96-128px source is plenty (pixel style).
+    const tiers=[[160,.55],[128,.52],[112,.50],[96,.48],[80,.45],[64,.42]];
     let chosen=null;
     for(const [size,q] of tiers){
       const cv=document.createElement('canvas');cv.width=cv.height=size;
@@ -216,13 +225,13 @@ pf.onchange=async()=>{
       const url=cv.toDataURL('image/jpeg',q);
       const b64=b64ToUrlSafe(url.split(',')[1]);
       chosen={size,b64};
-      if(b64.length<=6500)break;
+      if(b64.length<=2800)break;
     }
     photoB64=chosen.b64;
     $('photo').src='data:image/jpeg;base64,'+urlSafeToB64(photoB64);
     $('photoCap').textContent='我们的照片';
     const kb=Math.round(photoB64.length*3/4/102.4)/10;
-    if(photoB64.length>9000)setPhotoStatus(`照片已压缩到 ${chosen.size}px（约 ${kb}KB），但这张图细节多，链接会比较长，复制转发时请完整复制，不要截断。`,'warn');
+    if(photoB64.length>3600)setPhotoStatus(`照片已压缩到 ${chosen.size}px（约 ${kb}KB），但这张图细节多，链接偏长，微信转发可能截断。建议换一张简单点的照片。`,'warn');
     else setPhotoStatus(`✅ 照片好了：已压缩到 ${chosen.size}px（约 ${kb}KB），会编进链接里，朋友打开就能看到。`,'ok');
     hideResult();
   }catch(e){setPhotoStatus('这张照片读不出来，换一张试试（建议 JPG/PNG）。','warn')}
@@ -256,13 +265,14 @@ $('genBtn').onclick=()=>{
   p.set('from',$('from').value.trim()||'我');
   if($('msg').value.trim())p.set('msg',$('msg').value.trim());
   p.set('m',$('musicSel').value);
-  if(photoB64)p.set('p',photoB64);
-  genLink=base+'#'+p.toString();
+  if(photoB64){p.set('p',photoB64);p.set('c',photoB64.length+'-'+[...photoB64].reduce((a,ch)=>a+ch.charCodeAt(0),0)%9973)}
+  // query string survives WeChat/QQ forwarding better than #hash fragment
+  genLink=base+'?'+p.toString();
   $('linkBox').value=genLink;
   $('result').style.display='block';
   const ls=$('linkStatus'),n=genLink.length;
   if(location.protocol==='file:'){ls.textContent='⚠️ 你现在是本地文件打开的，这个链接要等页面放到网上（托管）后才能发给朋友。';ls.className='warn'}
-  else if(n>12000){ls.textContent=`链接共 ${n} 个字符，偏长。复制时务必完整复制；若微信里发不出去，换一张简单点的照片或不用照片。`;ls.className='warn'}
+  else if(n>4200){ls.textContent=`链接共 ${n} 个字符，偏长，微信转发可能截断导致照片不显示。建议换一张简单点的照片重新生成。`;ls.className='warn'}
   else{ls.textContent=`链接共 ${n} 个字符${photoB64?'（含照片）':''}，复制完整发给朋友即可。`;ls.className='ok'}
   $('result').scrollIntoView({behavior:'smooth',block:'center'});
   toast('链接生成好了，点复制发给朋友');
